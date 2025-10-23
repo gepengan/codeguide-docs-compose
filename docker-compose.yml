@@ -1,0 +1,153 @@
+version: '3.8'
+
+services:
+  # Frontend - Laravel Filament Admin Panel
+  frontend:
+    build:
+      context: ./dms/frontend
+      dockerfile: Dockerfile
+    container_name: dms-frontend
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+      - DB_HOST=database
+      - DB_PORT=5432
+      - DB_DATABASE=dms_db
+      - DB_USERNAME=dms_user
+      - DB_PASSWORD=dms_password
+      - REDIS_HOST=cache
+      - REDIS_PORT=6379
+      - BACKEND_URL=http://backend:8000
+    volumes:
+      - ./dms/frontend:/var/www/html
+    depends_on:
+      - database
+      - cache
+      - backend
+    networks:
+      - dms-network
+    restart: unless-stopped
+
+  # Backend - FastAPI Application
+  backend:
+    build:
+      context: ./dms/backend
+      dockerfile: Dockerfile
+    container_name: dms-backend
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=postgresql://dms_user:dms_password@database:5432/dms_db
+      - REDIS_URL=redis://cache:6379/0
+      - CELERY_BROKER_URL=redis://cache:6379/0
+      - CELERY_RESULT_BACKEND=redis://cache:6379/0
+      - INPUT_FOLDER_PATH=/app/shared/input
+      - OUTPUT_FOLDER_PATH=/app/shared/output
+    volumes:
+      - input_folder:/app/shared/input
+      - output_folder:/app/shared/output
+      - ./dms/backend:/app
+    depends_on:
+      - database
+      - cache
+    networks:
+      - dms-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Worker - Celery Task Processor
+  worker:
+    build:
+      context: ./dms/backend
+      dockerfile: Dockerfile
+    container_name: dms-worker
+    command: celery -A app.celery worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://dms_user:dms_password@database:5432/dms_db
+      - REDIS_URL=redis://cache:6379/0
+      - CELERY_BROKER_URL=redis://cache:6379/0
+      - CELERY_RESULT_BACKEND=redis://cache:6379/0
+      - INPUT_FOLDER_PATH=/app/shared/input
+      - OUTPUT_FOLDER_PATH=/app/shared/output
+    volumes:
+      - input_folder:/app/shared/input
+      - output_folder:/app/shared/output
+      - ./dms/backend:/app
+    depends_on:
+      - database
+      - cache
+      - backend
+    networks:
+      - dms-network
+    restart: unless-stopped
+
+  # Database - PostgreSQL
+  database:
+    image: postgres:latest
+    container_name: dms-database
+    environment:
+      - POSTGRES_DB=dms_db
+      - POSTGRES_USER=dms_user
+      - POSTGRES_PASSWORD=dms_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - dms-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dms_user -d dms_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Cache - Redis (Celery Broker)
+  cache:
+    image: redis:latest
+    container_name: dms-cache
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - dms-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+# Docker Network for Inter-Service Communication
+networks:
+  dms-network:
+    driver: bridge
+    name: dms-network
+
+# Named Volumes
+volumes:
+  # PostgreSQL Data Persistence
+  postgres-data:
+    name: dms-postgres-data
+    driver: local
+
+  # Redis Data Persistence
+  redis-data:
+    name: dms-redis-data
+    driver: local
+
+  # Shared Storage Volumes (Simulating NAS/NFS)
+  input_folder:
+    name: dms-input-folder
+    driver: local
+
+  output_folder:
+    name: dms-output-folder
+    driver: local
