@@ -1,145 +1,241 @@
-[![CodeGuide](/codeguide-backdrop.svg)](https://codeguide.dev)
+# Document Management System (DMS)
 
+A multi-container document management system built with Docker Compose, featuring Laravel/Filament frontend and FastAPI backend with Celery task processing.
 
-# CodeGuide Starter Pro
+## Architecture
 
-A modern web application starter template built with Next.js 14, featuring authentication, database integration, and payment processing capabilities.
+This system simulates a document processing workflow that could be used with Synology NAS file shares:
 
-## Tech Stack
+- **Frontend**: Laravel with Filament v3 admin panel (Port 8000)
+- **Backend**: FastAPI application (Port 8001)
+- **Worker**: Celery task processor for async operations like OCR
+- **Database**: PostgreSQL for data persistence
+- **Cache**: Redis for caching and Celery message broker
+- **Shared Storage**: Simulated NAS file shares via Docker volumes
 
-- **Framework:** [Next.js 14](https://nextjs.org/) (App Router)
-- **Authentication:** [Clerk](https://clerk.com/)
-- **Database:** [Supabase](https://supabase.com/)
-- **Styling:** [Tailwind CSS](https://tailwindcss.com/)
-- **Payments:** [Stripe](https://stripe.com/)
-- **UI Components:** [shadcn/ui](https://ui.shadcn.com/)
+## Quick Start
 
-## Prerequisites
+### Prerequisites
+- Docker and Docker Compose installed
+- Git
 
-Before you begin, ensure you have the following:
-- Node.js 18+ installed
-- A [Clerk](https://clerk.com/) account for authentication
-- A [Supabase](https://supabase.com/) account for database
-- A [Stripe](https://stripe.com/) account for payments (optional)
-- Generated project documents from [CodeGuide](https://codeguide.dev/) for best development experience
+### Setup
 
-## Getting Started
-
-1. **Clone the repository**
+1. **Clone and setup environment:**
    ```bash
    git clone <repository-url>
-   cd codeguide-starter-pro
+   cd document-management-system
+   cp .env.example .env
    ```
 
-2. **Install dependencies**
+2. **Build and start all services:**
    ```bash
-   npm install
-   # or
-   yarn install
-   # or
-   pnpm install
+   docker-compose up --build -d
    ```
 
-3. **Environment Variables Setup**
-   - Copy the `.env.example` file to `.env`:
-     ```bash
-     cp .env.example .env
-     ```
-   - Fill in the environment variables in `.env` (see Configuration section below)
-
-4. **Start the development server**
+3. **Check service status:**
    ```bash
-   npm run dev
-   # or
-   yarn dev
-   # or
-   pnpm dev
+   docker-compose ps
    ```
 
-5. **Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.**
+4. **View logs:**
+   ```bash
+   docker-compose logs -f
+   ```
 
-## Configuration
+### Access Points
 
-### Clerk Setup
-1. Go to [Clerk Dashboard](https://dashboard.clerk.com/)
-2. Create a new application
-3. Go to API Keys
-4. Copy the `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
+- **Frontend (Laravel/Filament)**: http://localhost:8000
+- **Backend API**: http://localhost:8001
+- **API Documentation**: http://localhost:8001/docs
+- **Database**: localhost:5432
+- **Redis**: localhost:6379
 
-### Supabase Setup
-1. Go to [Supabase Dashboard](https://app.supabase.com/)
-2. Create a new project
-3. Go to Project Settings > API
-4. Copy the `Project URL` as `NEXT_PUBLIC_SUPABASE_URL`
-5. Copy the `anon` public key as `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+## Development Commands
 
-### Stripe Setup (Optional)
-1. Go to [Stripe Dashboard](https://dashboard.stripe.com/)
-2. Get your API keys from the Developers section
-3. Add the required keys to your `.env` file
+### Docker Compose Commands
+
+```bash
+# Build all services
+docker-compose build
+
+# Start all services in background
+docker-compose up -d
+
+# Start with logs
+docker-compose up
+
+# Stop all services
+docker-compose down
+
+# Stop and remove volumes
+docker-compose down -v
+
+# Rebuild specific service
+docker-compose build backend
+
+# View logs for specific service
+docker-compose logs -f backend
+```
+
+### Service Management
+
+```bash
+# Access backend container
+docker-compose exec backend bash
+
+# Access frontend container
+docker-compose exec frontend bash
+
+# Access database
+docker-compose exec database psql -U dms_user -d dms_db
+
+# Access Redis
+docker-compose exec cache redis-cli
+```
+
+## Shared Storage
+
+The system uses Docker named volumes to simulate NAS file shares:
+
+- **input_folder**: `/app/shared/input` - Drop scanned PDFs here
+- **output_folder**: `/app/shared/output` - Processed files appear here
+
+### Adding Files for Processing
+
+1. Copy files to the input volume:
+   ```bash
+   docker cp document.pdf dms-backend:/app/shared/input/
+   ```
+
+2. Process via API:
+   ```bash
+   curl -X POST http://localhost:8001/process/document.pdf
+   ```
+
+3. Check results:
+   ```bash
+   curl http://localhost:8001/files/output
+   ```
+
+## API Endpoints
+
+### Backend API (FastAPI)
+
+- `GET /` - Root endpoint
+- `GET /health` - Health check
+- `GET /files/input` - List input files
+- `GET /files/output` - List output files
+- `POST /process/{filename}` - Process a file
+- `GET /task/{task_id}` - Check task status
+- `GET /docs` - Interactive API documentation
+
+### Celery Tasks
+
+Available background tasks:
+- `process_document_ocr` - OCR processing
+- `rename_document_based_on_content` - Smart renaming
+- `batch_process_documents` - Process all input files
 
 ## Environment Variables
 
-Create a `.env` file in the root directory with the following variables:
+Key environment variables in `.env`:
 
-```env
-# Clerk Authentication
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_publishable_key
-CLERK_SECRET_KEY=your_secret_key
+```bash
+# Database
+POSTGRES_DB=dms_db
+POSTGRES_USER=dms_user
+POSTGRES_PASSWORD=dms_password
 
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+# Redis/Celery
+REDIS_URL=redis://cache:6379/0
+CELERY_BROKER_URL=redis://cache:6379/0
 
-# Stripe (Optional)
-STRIPE_SECRET_KEY=your_stripe_secret_key
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=your_stripe_publishable_key
+# Storage paths
+INPUT_FOLDER_PATH=/app/shared/input
+OUTPUT_FOLDER_PATH=/app/shared/output
 ```
 
-## Features
-
-- 🔐 Authentication with Clerk
-- 📦 Supabase Database
-- 💳 Stripe Payments Integration
-- 🎨 Modern UI with Tailwind CSS
-- 🚀 App Router Ready
-- 🔄 Real-time Updates
-- 📱 Responsive Design
-
-## Project Structure
+## Service Dependencies
 
 ```
-codeguide-starter/
-├── app/                # Next.js app router pages
-├── components/         # React components
-├── utils/             # Utility functions
-├── public/            # Static assets
-├── styles/            # Global styles
-├── documentation/     # Generated documentation from CodeGuide
-└── supabase/          # Supabase configurations and migrations
+database (PostgreSQL)
+    ↓
+cache (Redis)
+    ↓
+backend (FastAPI) → worker (Celery)
+    ↓
+frontend (Laravel/Filament)
 ```
 
-## Documentation Setup
+## Development Workflow
 
-To implement the generated documentation from CodeGuide:
+1. **File Upload**: Place PDFs in input folder
+2. **API Request**: Frontend calls backend to process files
+3. **Task Queue**: Backend queues OCR task to Celery
+4. **Processing**: Worker performs OCR and file operations
+5. **Results**: Processed files appear in output folder
+6. **Notification**: Frontend can check task status and display results
 
-1. Create a `documentation` folder in the root directory:
-   ```bash
-   mkdir documentation
-   ```
+## Monitoring
 
-2. Place all generated markdown files from CodeGuide in this directory:
-   ```bash
-   # Example structure
-   documentation/
-   ├── project_requirements_document.md             
-   ├── app_flow_document.md
-   ├── frontend_guideline_document.md
-   └── backend_structure_document.md
-   ```
+### Health Checks
 
-3. These documentation files will be automatically tracked by git and can be used as a reference for your project's features and implementation details.
+- **Backend**: http://localhost:8001/health
+- **Database**: Automatic Docker health check
+- **Redis**: Automatic Docker health check
+
+### Logs
+
+Monitor different services:
+```bash
+# Backend API logs
+docker-compose logs -f backend
+
+# Worker processing logs
+docker-compose logs -f worker
+
+# Frontend web server logs
+docker-compose logs -f frontend
+```
+
+## Production Considerations
+
+For production deployment:
+
+1. **Security**: Change default passwords and credentials
+2. **Persistence**: Ensure proper volume backup strategies
+3. **Scaling**: Consider multiple worker instances
+4. **Monitoring**: Add proper logging and monitoring
+5. **SSL**: Configure HTTPS termination
+6. **Network**: Use private networks where appropriate
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Services not starting**: Check `docker-compose logs` for errors
+2. **Database connection**: Ensure database is healthy first
+3. **File permissions**: Check volume mount permissions
+4. **Port conflicts**: Ensure ports 8000, 8001, 5432, 6379 are available
+
+### Reset System
+
+To completely reset the system:
+```bash
+docker-compose down -v
+docker system prune -f
+docker-compose up --build -d
+```
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Test with `docker-compose up --build`
+5. Submit a pull request
+
+## License
+
+This project is licensed under the MIT License.
